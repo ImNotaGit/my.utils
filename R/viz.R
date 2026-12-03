@@ -82,17 +82,19 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
     if (is.null(xlab)) xlab <- deparse(substitute(x))
     if (is.null(ylab)) ylab <- deparse(substitute(y))
     dat <- data.table(x=x, y=y)
-    x <- "x"
-    y <- "y"
+    xvar <- "x"
+    yvar <- "y"
     ids <- 1:nrow(dat)
   } else {
+    xvar <- x
+    yvar <- y
     if (is.null(xlab)) xlab <- x
     if (is.null(ylab)) ylab <- y
     ids <- rownames(dat) # works for all types
     if (is.null(ids)) ids <- 1:nrow(dat)
     dat <- copy(as.data.table(dat))
   }
-  dat <- dat[is.finite(get(x)) & is.finite(get(y))]
+  dat <- dat[is.finite(get(xvar)) & is.finite(get(yvar))]
   if (!(length(color)==1 && color %in% names(dat) || is.null(color))) {
     dat[, color:=unlist(color)]
     if (!is.null(names(color))) {
@@ -134,28 +136,28 @@ if (is.null(label.subset)) label.subset <- NA
     }
   }
   if (label.outliers) {
-    tmp <- data.matrix(dat[, c(x, y), with=FALSE])
+    tmp <- data.matrix(dat[, c(xvar, yvar), with=FALSE])
     md <- mahalanobis(tmp, colMeans(tmp), cov(tmp))
     cutoff <- qchisq(p=1-outliers.cutoff, df=ncol(tmp))
     id.outliers <- which(md>cutoff)
     if (!is.null(label.subset)) label.subset <- union(label.subset, id.outliers)
   }
 
-  p <- ggplot(dat, aes_string(x=x, y=y)) +
+  p <- ggplot(dat, aes_string(x=xvar, y=yvar)) +
     scale_x_continuous(name=xlab, transform=x.trans) + scale_y_continuous(name=ylab, transform=y.trans) +
     geom_point(aes_string(color=color, shape=shape, size=size), alpha=alpha) +
     theme_classic()
   gd.pars <- list()
-  if (uniqueN(dat[[color]])==1) gd.pars$color <- "none"
-  if (uniqueN(dat[[shape]])==1) gd.pars$shape <- "none"
-  if (uniqueN(dat[[size]])==1) gd.pars$size <- "none"
+  if (!is.null(color) && uniqueN(dat[[color]])==1) gd.pars$color <- "none"
+  if (!is.null(shape) && uniqueN(dat[[shape]])==1) gd.pars$shape <- "none"
+  if (!is.null(size) && uniqueN(dat[[size]])==1) gd.pars$size <- "none"
   p <- p + do.call(guides, gd.pars)
 
   if (density=="auto" || (length(cor.pos)==1 && cor.pos=="auto")) {
     x.trans <- scales::as.transform(x.trans)
-    x1 <- x.trans$transform(dat[[x]])
+    x1 <- x.trans$transform(dat[[xvar]])
     y.trans <- scales::as.transform(y.trans)
-    y1 <- y.trans$transform(dat[[y]])
+    y1 <- y.trans$transform(dat[[yvar]])
     tmp <- is.finite(x1) & is.finite(y1)
     dmat <- table(cut(x1[tmp], breaks=5), cut(y1[tmp], breaks=5))
   }
@@ -172,7 +174,7 @@ if (is.null(label.subset)) label.subset <- NA
     p <- p + geom_smooth(method=lm, color="blue", size=0.8, fill="blue", alpha=0.2)
     if (!is.null(cor.pos)) {
       cor.method <- match.arg(cor.method)
-      ct <- cor.test(as.numeric(dat[[x]]), as.numeric(dat[[y]]), method=cor.method)
+      ct <- cor.test(as.numeric(dat[[xvar]]), as.numeric(dat[[yvar]]), method=cor.method)
       symb <- switch(cor.method, pearson="r", spearman="rho", kendall="tau")
       pval <- ct$p.value
       r <- ct$estimate
@@ -187,8 +189,8 @@ if (is.null(label.subset)) label.subset <- NA
         j <- (tmp-1) %/% 5 + 1
         cor.pos.x <- x.trans$inverse(xa(as.numeric(x1), 0.2*i-0.1))
         cor.pos.y <- y.trans$inverse(xa(as.numeric(y1), 0.2*j-0.1))
-        if (lubridate::is.Date(dat[[x]])) cor.pos.x <- as.Date(cor.pos.x, origin="1970-01-01")
-        if (lubridate::is.Date(dat[[y]])) cor.pos.y <- as.Date(cor.pos.y, origin="1970-01-01")
+        if (lubridate::is.Date(dat[[xvar]])) cor.pos.x <- as.Date(cor.pos.x, origin="1970-01-01")
+        if (lubridate::is.Date(dat[[yvar]])) cor.pos.y <- as.Date(cor.pos.y, origin="1970-01-01")
       } else {
         cor.pos.x <- cor.pos[1]
         cor.pos.y <- cor.pos[2]
@@ -1619,7 +1621,7 @@ sc.dotplotly <- function(dat, gns=NULL, mdat, grp, blk=NULL, std=TRUE, exp=TRUE,
   }
 }
 
-plot.hm <- function(mat, smat=NULL, sp=FALSE, name=" ", sname=" ", xlab=character(0), ylab=character(0), tit=NULL, xlab.par=10, ylab.par=10, tit.par=12, txt="xy", x.txt.par=9, y.txt.par=9, x.anno=NULL, y.anno=NULL, x.grp=NULL, y.grp=NULL, cols=3, pal=1, seps="s", from0=FALSE, sym=TRUE, m3d=TRUE, cols.m3d=NULL, na.col="grey50", trans=NULL, sizes=c(0.1, 0.55), s.seps="s", s.from0=TRUE, s.sym=FALSE, s.m3d=FALSE, sizes.m3d=NULL, s.trans=NULL, colf.anno=.fcolor1, grid.par=NULL, cellf=NULL, lab.pos="bl", clust="xy", x.clust=NULL, y.clust=NULL, dend.pos="tl", anno.pos="bl", lgd.pos=c("b", "r"), lgd.ori=c("default", "h", "v"), anno.lgd.pos=c("b", "r", "none"), anno.lgd.ori=c("default", "h", "v"), lgd.key.nmax=5, pack.lgd=c("default", "h", "v"), merge.lgd=NULL, w=5, h=5, do.plot=TRUE, ...) {
+plot.hm <- function(mat, smat=NULL, sp=FALSE, name=" ", sname=" ", xlab=character(0), ylab=character(0), tit=NULL, xlab.par=10, ylab.par=10, tit.par=12, txt="xy", x.txt.par=9, y.txt.par=9, x.anno=NULL, y.anno=NULL, x.grp=NULL, y.grp=NULL, colf=NULL, cols=3, pal=1, seps="s", from0=FALSE, sym=TRUE, m3d=TRUE, cols.m3d=NULL, na.col="grey50", trans=NULL, sizes=c(0.1, 0.55), s.seps="s", s.from0=TRUE, s.sym=FALSE, s.m3d=FALSE, sizes.m3d=NULL, s.trans=NULL, colf.anno=.fcolor1, grid.par=NULL, cellf=NULL, lab.pos="bl", clust="xy", x.clust=NULL, y.clust=NULL, dend.pos="tl", anno.pos="bl", lgd.pos=c("b", "r"), lgd.ori=c("default", "h", "v"), anno.lgd.pos=c("b", "r", "none"), anno.lgd.ori=c("default", "h", "v"), lgd.key.nmax=5, pack.lgd=c("default", "h", "v"), merge.lgd=NULL, w=5, h=5, do.plot=TRUE, ...) {
   # plot heatmap (or dot plot) with ComplexHeatmap
   # mat: for heatmap color; smat: for dot size, if provided will do dot plot; will assume that mat and smat have the same dimensions and row/column orders
   # sp: if TRUE, will assume that smat contains adjusted P values; can provide significance cutoff in s.seps, e.g. s.seps=0.05
@@ -1631,7 +1633,8 @@ plot.hm <- function(mat, smat=NULL, sp=FALSE, name=" ", sname=" ", xlab=characte
   # x.anno and y.anno: data.frame or data.table, first column should contain IDs (i.e. col/rownames of mat), each subsequent column is a variable used to annotate the columns/rows
   # x.grp and y.grp: vectors or data.frame to specify the groupings of columns and rows (passed to row_split and column_split), respectively; the heatmap will be split into the corresponding groups; if vectors, should have the correct order; if data.frame or data.table, should follow the format of x.anno and y.anno
   # by default if providing x.grp/y.grp but not xlab/ylab, group names will be displayed on the plot; it's possible to hide the group names by setting xlab or ylab to NULL (but then no x/y title can be displayed)
-  # cols to trans passed to .fcolor for heatmap color
+  # colf: if not NULL, provide a custom color mapping function for heatmap color (like one returned by circlize::colorRamp2 or .fcolor), this will then override all the arguments from cols to trans
+  # cols to trans: passed to .fcolor for heatmap color, only effective if colf is NULL
   # sizes to s.trans passed to .fsize for dot size
   # colf.anno: a function for generating annotation colors
   # cellf: pass a custom cellf replacing that defined in this function, the env of cellf will be changed to the runtime env of this function, so can refer to mat, smat, rf, colf, etc.
@@ -1664,7 +1667,7 @@ plot.hm <- function(mat, smat=NULL, sp=FALSE, name=" ", sname=" ", xlab=characte
   if (is.numeric(x.txt.par) && length(x.txt.par)==1) x.txt.par <- list(fontsize=x.txt.par)
   if (is.numeric(y.txt.par) && length(y.txt.par)==1) y.txt.par <- list(fontsize=y.txt.par)
 
-  colf <- .fcolor(mat, cols, pal, seps, from0, sym, m3d, cols.m3d, na.col, trans)
+  if (is.null(colf)) colf <- .fcolor(mat, cols, pal, seps, from0, sym, m3d, cols.m3d, na.col, trans)
 
   if (!is.null(smat)) {
     if (sp) {
