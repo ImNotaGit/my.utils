@@ -553,14 +553,15 @@ plot.groups.old <- function(dat, xvar, yvar, xlab=xvar, ylab=yvar, facet=NULL, g
 }
 
 
-plot.groups <- function(dat, xvar, yvar, x.na=TRUE, y.trans="identity", xlab=xvar, ylab=if (length(yvar)==1) yvar else "Value", tit=NULL, geom="bjl", add.n=TRUE, col=xvar, fill=xvar, pal="Set1", paired=NULL, facet=NULL, scales="free_y", ncol=5, cps=NULL, test="default", test.args=NULL, dat.cp=NULL, readj.pval=TRUE, lab="default", lab1=NULL, lab.subset=NULL, flag="padj<0.1", lab.size=2.8, y.inc=0.28, lgd.pos="bottom", line.color="grey20", line.alpha=0.2, return.jitter=FALSE, ...) {
+plot.groups <- function(dat, xvar, yvar, x.na=TRUE, y.trans="identity", xlab=xvar, ylab=if (length(yvar)==1) yvar else "Value", tit=NULL, geom="ljb", add.n=TRUE, col=xvar, fill=xvar, pal="Set1", paired=NULL, facet=NULL, scales="free_y", ncol=5, cps=NULL, test="default", test.args=NULL, dat.cp=NULL, readj.pval=TRUE, lab="default", lab1=NULL, lab.subset=NULL, flag="padj<0.1", lab.size=2.8, y.inc=0.28, lgd.pos="bottom", size=0.8, alpha=0.4, line.color="grey20", line.alpha=0.2, return.jitter=FALSE, ...) {
   # new plot.groups for plotting arbitrary numbers of groups possibly with stratification (facets) and between-group comparison labels
   # dat: data.table
   # xvar, yvar, facet: character; yvar can contain multiple values or can be "." to stand for all other columns in `dat` (for wide-format `dat`), or specify `facet` (for long-format `dat`)
-  # drop.x.na: whether to include NA in xvar as a separate group
+  # x.na: whether to include NA in xvar as a separate group
   # y.trans: y axis transformation, passed to scale_y_continuous
-  # geom: "b" (boxplot), "j" (jitter), "v" (violin), "l" (line, only effective if `pair` is not NULL)
+  # geom: "b" (boxplot), "j" (jitter), "v" (violin), "l" (line, only effective if `pair` is not NULL); line will be plotted first when applicable; for b/j/v order corresponds to plotting order
   # add.n: whether to add sample size per group; whenever possible this will be added to x labels and legend labels; if there are difference sample sizes across facets, will add the numbers just above the X axis
+  # col, fill: character, or e.g. list(j=character) to set in a geom-specific manner
   # paired: if provided (as a character), then this variable will be used to specify sample pairing, with `geom` including "l" lines will be drawn connecting the paired samples, and for the default test paired test will be used
   # cps: character vector, between-group comparisons to label, each element should have format "groupA vs groupB", or can be "." for all possible pairs of comparisons (un-ordered)
   # dat.cp: data.table (with a column named "comparison", in the same format as `cps`) or list of data.tables (with names of the list in the same format as `cps`), the `facet` variable should be present (when `yvar` contains multiple values, will create the `facet` variable named "facet", in this case a column named "facet" should be present in dat.cp), otherwise will look for a column named "id" and use it as the facet variable
@@ -568,6 +569,8 @@ plot.groups <- function(dat, xvar, yvar, x.na=TRUE, y.trans="identity", xlab=xva
   # lab, lab1: glue::glue formatting strings with latex formatting support, these format `dat.cp` columns to get the labels, if `lab1` is given, will use it for the top label and use `lab` for all the rest labels; can contain shorthand "f(x, fmt)" which is equivalent to sprintf(fmt, x); e.g. "P_{{adj}}={f(padj, '%.2g')}"; use "\n" for new line; "default" is coef/log.fc and padj, "default.pval" is coef/log.fc and pval, or can be the shorthands "coef", "log.fc", "pval", "padj"
   # lab.subset, flag: expression strings for subsetting comparison results; only the `lab.subset` subset will be labeled, among which the `flag` subset will be highlighted in red
   # y.inc: increase in y for each line of label (if `lab` contains multiple lines, this roughly corresponds to the height of each line of label)
+  # size, alpha: for jitter
+  # line.size, line.alpha: for line (paired)
   # return.jitter: if TRUE and jitter plot is used, return list(p, jitter)
   # ...: passed to ggsignif::geom_signif (only used if is.null(dat.cp) && !is.null(cps))
 
@@ -801,36 +804,39 @@ plot.groups <- function(dat, xvar, yvar, x.na=TRUE, y.trans="identity", xlab=xva
   if (!is.null(paired) && grepl("l", geom)) {
     p <- p + geom_line(aes_string(group=paired), color=line.color, size=0.3, alpha=line.alpha)
   }
-  if (grepl("j", geom)) {
-    if (grepl("v|b", geom)) {
-      jitter <- position_jitter(width=0.15, height=0, seed=1)
-      p <- p + geom_point(aes_string(color=col), position=jitter, size=0.8, alpha=0.4)
-    } else {
-      jitter <- position_jitter(width=0.2, height=0, seed=1)
-      p <- p +
-        geom_point(aes_string(color=col), position=jitter, size=0.8, alpha=0.8) +
-        stat_summary(aes_string(color=col), fun.data=mean_se, geom="pointrange") # plot a line with central dot for mean+/-se
+  if (is.character(col)) col <- list(b=col, j=col, v=col)
+  if (is.character(fill)) fill <- list(b=fill, j=fill, v=fill)
+  for (g in str_split(geom, "")[[1]]) {
+    if (!g %in% c("v", "j", "b")) next
+    if (g=="v") {
+      if (grepl("b", geom)) {
+        p <- p + geom_violin(aes_string(color=col$v), scale="width", width=0.7, alpha=0)
+      } else {
+        p <- p + geom_violin(aes_string(color=col$v, fill=fill$v), scale="width", width=0.7, alpha=0.3)
+      }
+    } else if (g=="j") {
+      if (grepl("v|b", geom)) {
+        jitter <- position_jitter(width=0.15, height=0, seed=1)
+        p <- p + geom_point(aes_string(color=col$j), position=jitter, size=size, alpha=alpha)
+      } else {
+        jitter <- position_jitter(width=0.2, height=0, seed=1)
+        p <- p +
+          geom_point(aes_string(color=col$j), position=jitter, size=size, alpha=alpha) +
+          stat_summary(aes_string(color=col$b), fun.data=mean_se, geom="pointrange") # plot a line with central dot for mean+/-se; use col$b
+      }
+    } else if (g=="b") {
+      p <- p + geom_boxplot(aes_string(color=col$b), width=if (grepl("v", geom)) 0.3 else 0.6, size=0.8, alpha=0, outlier.size=if (grepl("j", geom)) 0 else size)
     }
-  }
-  if (grepl("v", geom)) {
-    if (grepl("b", geom)) {
-      p <- p + geom_violin(aes_string(color=col), scale="width", width=0.7, alpha=0)
-    } else {
-      p <- p + geom_violin(aes_string(color=col, fill=fill), scale="width", width=0.7, alpha=0.3)
-    }
-  }
-  if (grepl("b", geom)) {
-    p <- p + geom_boxplot(aes_string(color=col), width=if (grepl("v", geom)) 0.3 else 0.6, size=0.8, alpha=0, outlier.size=if (grepl("j", geom)) 0 else 0.8)
   }
   if (is.character(pal)) {
     if (length(pal)==1) {
       p <- p +
-        { if (!is.null(col) && !is.na(col) && col==xvar) scale_color_brewer(labels=xlabs, palette=pal) else scale_color_brewer(palette=pal) } +
-        { if (!is.null(fill) && !is.na(fill) && fill==xvar) scale_fill_brewer(labels=xlabs, palette=pal) else scale_fill_brewer(palette=pal) }
+        { if (!is.null(col) && any(!is.na(col)) && any(col==xvar)) scale_color_brewer(labels=xlabs, palette=pal) else scale_color_brewer(palette=pal) } +
+        { if (!is.null(fill) && any(!is.na(fill)) && any(fill==xvar)) scale_fill_brewer(labels=xlabs, palette=pal) else scale_fill_brewer(palette=pal) } # any() works for list too
     } else {
       p <- p +
-        { if (!is.null(col) && !is.na(col) && col==xvar) scale_color_manual(labels=xlabs, values=pal) else scale_color_manual(values=pal) } +
-        { if (!is.null(fill) && !is.na(fill) && fill==xvar) scale_fill_manual(labels=xlabs, values=pal) else scale_fill_manual(values=pal) }
+        { if (!is.null(col) && any(!is.na(col)) && any(col==xvar)) scale_color_manual(labels=xlabs, values=pal) else scale_color_manual(values=pal) } +
+        { if (!is.null(fill) && any(!is.na(fill)) && any(fill==xvar)) scale_fill_manual(labels=xlabs, values=pal) else scale_fill_manual(values=pal) }
     }
   } else p <- p + pal
   p <- p + guides(color=guide_legend(byrow=TRUE))
