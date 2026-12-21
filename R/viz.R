@@ -65,7 +65,7 @@ subchunkify <- function(p, w, h, nm=NULL, ...) {
 }
 
 
-plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.trans="identity", color=NULL, shape=NULL, size=NULL, label=NULL, label.subset=NULL, label.outliers=FALSE, outliers.cutoff=0.01, label.size=3, alpha=0.8, density="auto", diag=FALSE, trend="lm", cor.method=c("pearson","spearman","kendall"), cor.pos="auto", cor.size=4, do.plot=TRUE) {
+plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.trans="identity", color=NULL, shape=NULL, size=NULL, label=NULL, label.subset=NULL, label.outliers=FALSE, outliers.cutoff=0.01, label.size=3, facet=NULL, scales="free", ncol=5, alpha=0.8, density="auto", diag=FALSE, trend="lm", cor.method=c("pearson","spearman","kendall"), cor.pos="auto", cor.size=4, auto.grid=5, do.plot=TRUE) {
   # 2-D scatter plot
   # x, y: numeric vectors of the same size, or column names in dat if dat is not NULL and provided as a data.frame or data.table or matrix
   # x.trans, y.trans: transformation of x/y axis, passed to scale_x/y_continuous
@@ -76,8 +76,11 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
   # ourliers.cutoff: the alpha level for determining outliers with a Chi-Squared distribution of the Mahalanobis distances
   # trend: trend line(s) to add, "lm" or "loess" or both or NULL
   # when trend is "lm", will add label on correlation by default; cor.pos, cor.size are for the label position and size; set cor.pos to NULL to disable the label
+  # auto.grid: use an n-by-n grid for auto determination of density plot toggle and cor.pos, 3 or 4 or 5
   # do.plot: whether to do plotting, if FALSE, will only return the ggplot object
 
+  if (length(cor.pos==1) && !cor.pos %in% c("auto", "tr", "tl", "br", "bl")) stop("Invalid `cor.pos`.")
+  if (!auto.grid %in% 3:5) stop("Invalid `auto.grid`, can only be 3 or 4 or 5.")
   if (is.null(dat)) {
     if (is.null(xlab)) xlab <- deparse(substitute(x))
     if (is.null(ylab)) ylab <- deparse(substitute(y))
@@ -120,7 +123,7 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
   if (isTRUE(label)) label <- ids
   if (label.outliers && is.null(label)) {
     label <- ids
-if (is.null(label.subset)) label.subset <- NA
+    if (is.null(label.subset)) label.subset <- NA
   }
   if (!(length(label)==1 && label %in% names(dat) || is.null(label))) {
     dat[, label:=label]
@@ -136,10 +139,13 @@ if (is.null(label.subset)) label.subset <- NA
     }
   }
   if (label.outliers) {
-    tmp <- data.matrix(dat[, c(xvar, yvar), with=FALSE])
-    md <- mahalanobis(tmp, colMeans(tmp), cov(tmp))
-    cutoff <- qchisq(p=1-outliers.cutoff, df=ncol(tmp))
-    id.outliers <- which(md>cutoff)
+    if (!is.null(facet)) fcs <- lapply(cn(unique(dat[[facet]])), function(i) which(dat[[facet]]==i)) else fcs <- list(1:nrow(dat))
+    id.outliers <- lapply(fcs, function(i) {
+      tmp <- data.matrix(dat[i, c(xvar, yvar), with=FALSE])
+      md <- mahalanobis(tmp, colMeans(tmp), cov(tmp))
+      cutoff <- qchisq(p=1-outliers.cutoff, df=ncol(tmp))
+      i[which(md>cutoff)]
+    }) %>% unlist()
     if (!is.null(label.subset)) label.subset <- union(label.subset, id.outliers)
   }
 
@@ -147,22 +153,26 @@ if (is.null(label.subset)) label.subset <- NA
     scale_x_continuous(name=xlab, transform=x.trans) + scale_y_continuous(name=ylab, transform=y.trans) +
     geom_point(aes_string(color=color, shape=shape, size=size), alpha=alpha) +
     theme_classic()
+  if (!is.null(facet)) p <- p + facet_wrap(as.formula(sprintf("~%s", facet)), scales=scales, ncol=ncol)
   gd.pars <- list()
   if (!is.null(color) && uniqueN(dat[[color]])==1) gd.pars$color <- "none"
   if (!is.null(shape) && uniqueN(dat[[shape]])==1) gd.pars$shape <- "none"
   if (!is.null(size) && uniqueN(dat[[size]])==1) gd.pars$size <- "none"
   p <- p + do.call(guides, gd.pars)
 
-  if (density=="auto" || (length(cor.pos)==1 && cor.pos=="auto")) {
+  if (density=="auto" || (length(cor.pos)==1 && is.character(cor.pos))) {
     x.trans <- scales::as.transform(x.trans)
-    x1 <- x.trans$transform(dat[[xvar]])
     y.trans <- scales::as.transform(y.trans)
-    y1 <- y.trans$transform(dat[[yvar]])
-    tmp <- is.finite(x1) & is.finite(y1)
-    dmat <- table(cut(x1[tmp], breaks=5), cut(y1[tmp], breaks=5))
+    if (!is.null(facet) && grepl("free", scales)) fcs <- lapply(cn(unique(dat[[facet]])), function(i) which(dat[[facet]]==i)) else fcs <- list(`1`=1:nrow(dat))
+    dmats <- lapply(fcs, function(i) {
+      x1 <- x.trans$transform(dat[[xvar]][i])
+      y1 <- y.trans$transform(dat[[yvar]][i])
+      tmp <- is.finite(x1) & is.finite(y1)
+      list(x=x1, y=y1, tab=table(cut(x1[tmp], breaks=auto.grid), cut(y1[tmp], breaks=auto.grid)))
+    })
   }
 
-  if (density=="auto") density <- sum(dmat>500)>5
+  if (density=="auto") density <- any(sapply(dmats, function(x) sum(x$tab>500)>5))
   if (density==TRUE) p <- p + stat_density_2d(aes(color=..level..), geom="polygon", alpha=0) + theme(legend.position="none")
 
   if ("loess" %in% trend) {
@@ -174,28 +184,67 @@ if (is.null(label.subset)) label.subset <- NA
     p <- p + geom_smooth(method=lm, color="blue", size=0.8, fill="blue", alpha=0.2)
     if (!is.null(cor.pos)) {
       cor.method <- match.arg(cor.method)
-      ct <- cor.test(as.numeric(dat[[xvar]]), as.numeric(dat[[yvar]]), method=cor.method)
       symb <- switch(cor.method, pearson="r", spearman="rho", kendall="tau")
-      pval <- ct$p.value
-      r <- ct$estimate
-      if (is.na(pval)) lab <- sprintf("%s=%.3f\nP=NA", symb, r) else if (pval>=2.2e-16) lab <- sprintf("%s=%.3f\nP=%.3g", symb, r, pval) else lab <- sprintf("%s=%.3f\nP<2.2e-16", symb, r)
-      if (length(cor.pos)==1 && cor.pos=="auto") {
-        tmp <- which(dmat==min(dmat))
-        if (is.na(r) || r>0) tmp1 <- match(c(5,10,4,15,9,3,21,22,16,23,17,11,20,14,8,2,24,18,12,6,25,19,13,7,1), tmp)
-        else tmp1 <- match(c(25,20,24,15,19,23,1,2,6,3,7,11,10,14,18,22,4,8,12,16,5,9,13,17,21), tmp)
-        tmp <- tmp[tmp1[!is.na(tmp1)][1]]
-        i <- tmp %% 5
-        if (i==0) i <- 5
-        j <- (tmp-1) %/% 5 + 1
-        cor.pos.x <- x.trans$inverse(xa(as.numeric(x1), 0.2*i-0.1))
-        cor.pos.y <- y.trans$inverse(xa(as.numeric(y1), 0.2*j-0.1))
-        if (lubridate::is.Date(dat[[xvar]])) cor.pos.x <- as.Date(cor.pos.x, origin="1970-01-01")
-        if (lubridate::is.Date(dat[[yvar]])) cor.pos.y <- as.Date(cor.pos.y, origin="1970-01-01")
+      if (!is.null(facet)) tmp <- dat[, .(x=as.numeric(get(xvar)), y=as.numeric(get(yvar)), fa=get(facet))] else tmp <- dat[, .(x=as.numeric(get(xvar)), y=as.numeric(get(yvar)), fa="1")]
+      ct <- tmp[, run.cor(.SD, y~x, method=cor.method), by="fa"]
+      ct[, padj:=p.adjust(pval, method="BH")]
+      if (uniqueN(ct$fa)>1) {
+        ct[, lab:=ifelse(is.na(padj), sprintf("atop(%s==%.3f, P[adj]==NA)", symb, get(symb)), ifelse(padj<2.2e-16, sprintf("atop(%s==%.3f, P[adj]<2.2e-16)", symb, get(symb)), sprintf("atop(%s==%.3f, P[adj]==%.2g)", symb, get(symb), padj)))]
       } else {
-        cor.pos.x <- cor.pos[1]
-        cor.pos.y <- cor.pos[2]
+        ct[, lab:=ifelse(is.na(pval), sprintf("atop(%s==%.3f, P==NA)", symb, get(symb)), ifelse(padj<2.2e-16, sprintf("atop(%s==%.3f, P<2.2e-16)", symb, get(symb)), sprintf("atop(%s==%.3f, P==%.2g)", symb, get(symb), padj)))]
       }
-      p <- p + annotate("text", x=cor.pos.x, y=cor.pos.y, label=lab, size=cor.size)
+      # label position
+      if (length(cor.pos)==1) {
+        cor.pos.dt <- lapply(cn(names(dmats)), function(x) {
+          x1 <- dmats[[x]]$x
+          y1 <- dmats[[x]]$y
+          if (cor.pos=="auto") {
+            tab <- dmats[[x]]$tab
+            r <- ct[fa==x, get(symb)]
+            tmp <- which(tab==min(tab))
+            if (auto.grid==5) {
+              ord1 <- c(5,4,10,21,22,16,3,9,15,23,17,11,2,8,14,20,24,18,12,6,25,1,19,7,13)
+              ord2 <- c(25,24,20,1,2,6,23,19,15,3,7,11,22,18,14,10,4,8,12,16,21,5,17,9,13)
+            } else if (auto.grid==4) {
+              ord1 <- c(4,3,8,13,14,9,2,7,12,15,10,5,16,1,11,6)
+              ord2 <- c(16,15,12,1,2,5,14,11,8,3,6,9,13,4,10,7)
+            } else if (auto.grid==3) {
+              ord1 <- c(3,2,6,7,8,4,9,5,1)
+              ord2 <- c(9,8,6,1,2,4,7,5,3)
+            }
+            if (is.na(r) || r>0) tmp1 <- match(ord1, tmp) else tmp1 <- match(ord2, tmp)
+            tmp <- tmp[tmp1[!is.na(tmp1)][1]]
+            i <- tmp %% auto.grid
+            if (i==0) i <- auto.grid
+            j <- (tmp-1) %/% auto.grid + 1
+            i <- 0.2*i-0.1
+            j <- 0.2*j-0.1
+          } else if (cor.pos=="tr") {
+            i <- 0.77
+            j <- 0.8
+          } else if (cor.pos=="tl") {
+            i <- 0.23
+            j <- 0.8
+          } else if (cor.pos=="br") {
+            i <- 0.77
+            j <- 0.05
+          } else if (cor.pos=="bl") {
+            i <- 0.23
+            j <- 0.05
+          }
+          cor.pos.x <- x.trans$inverse(xa(as.numeric(x1), i))
+          cor.pos.y <- y.trans$inverse(xa(as.numeric(y1), j))
+          if (lubridate::is.Date(dat[[xvar]])) cor.pos.x <- as.Date(cor.pos.x, origin="1970-01-01")
+          if (lubridate::is.Date(dat[[yvar]])) cor.pos.y <- as.Date(cor.pos.y, origin="1970-01-01")
+          data.table(xl=cor.pos.x, yl=cor.pos.y)
+        }) %>% rbindlist(idcol="fa")
+        if (!is.null(facet) && grepl("free", scales)) ct <- merge(ct, cor.pos.dt, by="fa", all=TRUE) else ct <- cbind(ct[, -"fa"], cor.pos.dt[, -"fa"])
+      } else {
+        cor.pos.dt <- data.table(xl=cor.pos[1], yl=cor.pos[2])
+        ct <- cbind(ct, cor.pos.dt)
+      }
+      if (!is.null(facet) && grepl("free", scales)) setnames(ct, "fa", facet)
+      p <- p + geom_text(data=ct, aes(x=xl, y=yl, label=lab), size=cor.size, parse=TRUE)
     }
   }
 
