@@ -65,7 +65,7 @@ subchunkify <- function(p, w, h, nm=NULL, ...) {
 }
 
 
-plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.trans="identity", color=NULL, shape=NULL, size=NULL, label=NULL, label.subset=NULL, label.outliers=FALSE, outliers.cutoff=0.01, label.size=3, facet=NULL, scales="free", ncol=5, alpha=0.8, density="auto", diag=FALSE, trend="lm", cor.method=c("pearson","spearman","kendall"), cor.pos="auto", cor.size=4, auto.grid=5, do.plot=TRUE) {
+plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.trans="identity", color=NULL, shape=NULL, size=NULL, label=NULL, label.subset=NULL, label.outliers=FALSE, outliers.cutoff=0.01, label.size=2.8, facet=NULL, scales="free", ncol=5, alpha=0.8, density="auto", diag=FALSE, trend="lm", cor.method=c("pearson","spearman","kendall"), cor.lab=c("default", "default.pval"), cor.pos="auto", cor.size=4, auto.grid=5, do.plot=TRUE) {
   # 2-D scatter plot
   # x, y: numeric vectors of the same size, or column names in dat if dat is not NULL and provided as a data.frame or data.table or matrix
   # x.trans, y.trans: transformation of x/y axis, passed to scale_x/y_continuous
@@ -81,6 +81,8 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
 
   if (length(cor.pos==1) && !cor.pos %in% c("auto", "tr", "tl", "br", "bl")) stop("Invalid `cor.pos`.")
   if (!auto.grid %in% 3:5) stop("Invalid `auto.grid`, can only be 3 or 4 or 5.")
+  cor.method <- match.arg(cor.method)
+  cor.lab <- match.arg(cor.lab)
   if (is.null(dat)) {
     if (is.null(xlab)) xlab <- deparse(substitute(x))
     if (is.null(ylab)) ylab <- deparse(substitute(y))
@@ -183,15 +185,14 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
   if ("lm" %in% trend) {
     p <- p + geom_smooth(method=lm, color="blue", size=0.8, fill="blue", alpha=0.2)
     if (!is.null(cor.pos)) {
-      cor.method <- match.arg(cor.method)
       symb <- switch(cor.method, pearson="r", spearman="rho", kendall="tau")
       if (!is.null(facet)) tmp <- dat[, .(x=as.numeric(get(xvar)), y=as.numeric(get(yvar)), fa=get(facet))] else tmp <- dat[, .(x=as.numeric(get(xvar)), y=as.numeric(get(yvar)), fa="1")]
       ct <- tmp[, run.cor(.SD, y~x, method=cor.method), by="fa"]
       ct[, padj:=p.adjust(pval, method="BH")]
-      if (uniqueN(ct$fa)>1) {
+      if (uniqueN(ct$fa)>1 && cor.lab=="default") {
         ct[, lab:=ifelse(is.na(padj), sprintf("atop(%s==%.3f, P[adj]==NA)", symb, get(symb)), ifelse(padj<2.2e-16, sprintf("atop(%s==%.3f, P[adj]<2.2e-16)", symb, get(symb)), sprintf("atop(%s==%.3f, P[adj]==%.2g)", symb, get(symb), padj)))]
       } else {
-        ct[, lab:=ifelse(is.na(pval), sprintf("atop(%s==%.3f, P==NA)", symb, get(symb)), ifelse(padj<2.2e-16, sprintf("atop(%s==%.3f, P<2.2e-16)", symb, get(symb)), sprintf("atop(%s==%.3f, P==%.2g)", symb, get(symb), padj)))]
+        ct[, lab:=ifelse(is.na(pval), sprintf("atop(%s==%.3f, P==NA)", symb, get(symb)), ifelse(pval<2.2e-16, sprintf("atop(%s==%.3f, P<2.2e-16)", symb, get(symb)), sprintf("atop(%s==%.3f, P==%.2g)", symb, get(symb), pval)))]
       }
       # label position
       if (length(cor.pos)==1) {
