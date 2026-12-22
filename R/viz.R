@@ -65,7 +65,7 @@ subchunkify <- function(p, w, h, nm=NULL, ...) {
 }
 
 
-plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.trans="identity", color=NULL, shape=NULL, size=NULL, label=NULL, label.subset=NULL, label.outliers=FALSE, outliers.cutoff=0.01, label.size=2.8, facet=NULL, scales="free", ncol=5, alpha=0.8, density="auto", diag=FALSE, trend="lm", cor.method=c("pearson","spearman","kendall"), cor.lab=c("default", "default.pval"), cor.pos="auto", cor.size=4, auto.grid=5, do.plot=TRUE) {
+plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.trans="identity", color=NULL, shape=NULL, size=NULL, label=NULL, label.subset=NULL, label.outliers=FALSE, outliers.cutoff=0.01, label.size=2.8, facet=NULL, scales="free", ncol=5, alpha=0.8, density="auto", diag=FALSE, trend="lm", cor.method=c("pearson","spearman","kendall"), cor.lab=c("default", "default.pval"), cor.pos="auto", cor.size=2.8, auto.grid=5, do.plot=TRUE) {
   # 2-D scatter plot
   # x, y: numeric vectors of the same size, or column names in dat if dat is not NULL and provided as a data.frame or data.table or matrix
   # x.trans, y.trans: transformation of x/y axis, passed to scale_x/y_continuous
