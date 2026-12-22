@@ -74,8 +74,9 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
   # label.subset: specify the subset to add labels; a logical or numeric index vector in the same order as label/rows of dat, or a character vector of a subset of labels; will label all points if NULL
   # label.outliers: if TRUE, will label ourliers in red, independent from other label settings (even if label is NULL); to label only the outliers (and no other points), need to set label.subset to NA
   # ourliers.cutoff: the alpha level for determining outliers with a Chi-Squared distribution of the Mahalanobis distances
+  # facet, scales, ncol: for multiple facets; facet needs to be a character for a column name in dat
   # trend: trend line(s) to add, "lm" or "loess" or both or NULL
-  # when trend is "lm", will add label on correlation by default; cor.pos, cor.size are for the label position and size; set cor.pos to NULL to disable the label
+  # when trend is "lm", will add label on correlation by default; cor.pos, cor.size are for the label position and size; set cor.pos to NULL to disable the label; cor.lab: "default" will label correlation and Padj or Pval depending on the number of facets; "default.pval" will always label Pval
   # auto.grid: use an n-by-n grid for auto determination of density plot toggle and cor.pos, 3 or 4 or 5
   # do.plot: whether to do plotting, if FALSE, will only return the ggplot object
 
@@ -100,6 +101,18 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
     dat <- copy(as.data.table(dat))
   }
   dat <- dat[is.finite(get(xvar)) & is.finite(get(yvar))]
+  if (!is.null(facet) && anyNA(dat[[facet]])) {
+    if (is.factor(dat[[facet]])) {
+      tmp <- levels(dat[[facet]])
+      dat[, c(facet):=as.character(facet)]
+      dat[is.na(get(facet)), c(facet):="NA"]
+      dat[, c(facet):=factor(get(facet), levels=c(tmp, "NA"))]
+    } else {
+      tmp <- sort(unique(dat[[facet]])) # NA dropped
+      dat[is.na(get(facet)), c(facet):="NA"]
+      dat[, c(facet):=factor(get(facet), levels=c(tmp, "NA"))]
+    }
+  }
   if (!(length(color)==1 && color %in% names(dat) || is.null(color))) {
     dat[, color:=unlist(color)]
     if (!is.null(names(color))) {
@@ -244,7 +257,10 @@ plot.xy <- function(x, y, dat=NULL, xlab=NULL, ylab=NULL, x.trans="identity", y.
         cor.pos.dt <- data.table(xl=cor.pos[1], yl=cor.pos[2])
         ct <- cbind(ct, cor.pos.dt)
       }
-      if (!is.null(facet) && grepl("free", scales)) setnames(ct, "fa", facet)
+      if (!is.null(facet) && grepl("free", scales)) {
+        if (is.factor(dat[[facet]])) ct[, fa:=factor(fa, levels=levels(dat[[facet]]))]
+        setnames(ct, "fa", facet)
+      }
       p <- p + geom_text(data=ct, aes(x=xl, y=yl, label=lab), size=cor.size, parse=TRUE)
     }
   }
